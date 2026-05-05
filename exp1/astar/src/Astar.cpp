@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -77,13 +78,24 @@ Point pointFromId(const Scene& scene, int id) {
 int manhattan(const Point& a, const Point& b) {
     // TODO 1: 实现3D曼哈顿距离启发式函数。
     // 提示: |x1-x2| + |y1-y2| + |z1-z2|
-    return 0;
+    return abs(a.x - b.x) + abs(a.y - b.y) + abs(a.z - b.z);
 }
 
 vector<Point> getNeighbors6(const Point& p) {
     // TODO 2: 生成3D 6邻域。
     // 提示: 每次只改变x/y/z中的一个坐标，变化量为+1或-1。
-    return {};
+    static const array<Point, 6> dirs{{
+        { 1,  0,  0}, {-1,  0,  0},
+        { 0,  1,  0}, { 0, -1,  0},
+        { 0,  0,  1}, { 0,  0, -1},
+    }};
+
+    vector<Point> neighbors;
+    neighbors.reserve(dirs.size());
+    for (const auto& d : dirs) {
+        neighbors.push_back({p.x + d.x, p.y + d.y, p.z + d.z});
+    }
+    return neighbors;
 }
 
 vector<Point> reconstructPath(const Scene& scene, const vector<int>& parent) {
@@ -103,7 +115,7 @@ vector<Point> reconstructPath(const Scene& scene, const vector<int>& parent) {
 vector<Point> astar(const Scene& scene) {
     auto occ = buildOccupancy(scene);
     if (!freeCell(scene, occ, scene.start) || !freeCell(scene, occ, scene.goal)) return {};
-    
+
     // TODO 3: 实现A*主循环。
     // 要求:
     // 1. g(n)表示从起点到当前点的真实代价，每一步代价为1。
@@ -117,8 +129,47 @@ vector<Point> astar(const Scene& scene) {
     const int total = scene.X * scene.Y * scene.Z;
     vector<int> g(total, numeric_limits<int>::max());
     vector<int> parent(total, -1);
-    (void)g;
-    (void)parent;
+
+    struct QueueNode {
+        int id = -1;
+        int g = 0;
+        int f = 0;
+    };
+
+    struct CompareNode {
+        bool operator()(const QueueNode& a, const QueueNode& b) const {
+            if (a.f != b.f) return a.f > b.f;
+            if (a.g != b.g) return a.g < b.g;
+            return a.id > b.id;
+        }
+    };
+
+    priority_queue<QueueNode, vector<QueueNode>, CompareNode> open;
+    const int startId = flattenId(scene, scene.start);
+    const int goalId = flattenId(scene, scene.goal);
+
+    g[startId] = 0;
+    open.push({startId, 0, manhattan(scene.start, scene.goal)});
+
+    while (!open.empty()) {
+        QueueNode curNode = open.top();
+        open.pop();
+        if (curNode.g != g[curNode.id]) continue;
+        if (curNode.id == goalId) return reconstructPath(scene, parent);
+
+        Point cur = pointFromId(scene, curNode.id);
+        for (const auto& nxt : getNeighbors6(cur)) {
+            if (!freeCell(scene, occ, nxt)) continue;
+
+            const int nxtId = flattenId(scene, nxt);
+            const int tentativeG = g[curNode.id] + 1;
+            if (tentativeG >= g[nxtId]) continue;
+
+            g[nxtId] = tentativeG;
+            parent[nxtId] = curNode.id;
+            open.push({nxtId, tentativeG, tentativeG + manhattan(nxt, scene.goal)});
+        }
+    }
 
     return {};
 }
